@@ -5,7 +5,8 @@ const SPOTS = {
   'Food court':["Cherry's Kitchen",'Delicias','Pizza 360','Street Food','W Sauce','Suya 17','Plates and Perks','Quick Fix','Dot Cafe',"B's Chops and Grill","Yammy's",'Trailblazers',"Freeny's","Zulky's",'Paparimz'],
   'Around campus':['Car park','Mini mart','Front of hostel','Opposite hostel','Print shop (boys hostel)','Agnizo laundry','Other']
 };
-const STATUS = {open:'Waiting for a runner',taken:'Runner on the way',done:'Delivered',cancelled:'Cancelled'};
+const STATUS = {open:'Waiting for a runner',taken:'Runner accepted',bought:'Item bought',onway:'On the way',done:'Delivered',cancelled:'Cancelled'};
+const activeStatus = s => ['taken','bought','onway'].includes(s);
 const naira = n => '₦' + Math.round(n).toLocaleString('en-NG');
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -93,6 +94,7 @@ function setMe(u){ ME = {username:u.username, name:u.name, phone:u.phone, role:u
 async function doLogin(username, pw){
   const u = await getUser(username);
   if(!u || (await hashPw(pw, u.salt)) !== u.hash) throw new Error('Username or password is incorrect.');
+  if(u.suspended) throw new Error('This account is suspended. Contact support.');
   setMe(u);
 }
 async function createAccount(d, role){
@@ -131,8 +133,21 @@ function chatWatch(oid, cb){
   return typeof unsub === 'function' ? unsub : () => {};
 }
 async function chatSend(m){
-  if(db){ await db.doc('messages/' + m.id).set(m); return; }
+  if(db){
+    try { if(!navigator.onLine) throw new Error('offline'); await db.doc('messages/' + m.id).set(m); return; }
+    catch(e){ const q = lsGet('lazynile_outbox', []); if(!q.some(x => x.id === m.id)) q.push(m); localStorage.setItem('lazynile_outbox', JSON.stringify(q)); toast('Message queued on this device. It will retry when online.'); return; }
+  }
   const list = lsGet(chatKey(m.oid), []); list.push(m);
   localStorage.setItem(chatKey(m.oid), JSON.stringify(list)); /* throws if storage is full */
   chatSubs.forEach(f => f());
 }
+
+let flushing = false;
+async function flushOutbox(){
+  if(!db || !navigator.onLine || flushing) return;
+  flushing = true;
+  try { let q = lsGet('lazynile_outbox', []); while(q.length){ await db.doc('messages/' + q[0].id).set(q[0]); q.shift(); localStorage.setItem('lazynile_outbox', JSON.stringify(q)); } }
+  catch(e){} finally { flushing = false; }
+}
+window.addEventListener('online', flushOutbox);
+setInterval(flushOutbox, 30000);

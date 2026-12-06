@@ -69,12 +69,22 @@ function viewDash(){
   const rows = done.map(o => `<tr><td>${new Date(o.doneAt||o.createdAt).toLocaleDateString('en-NG',{day:'numeric',month:'short'})}</td><td>${esc(o.runner?.name||'—')}</td><td>${esc(o.from)} → ${esc(o.to)}</td><td class="n">${naira(o.fee)}</td><td class="n">${naira(o.fee-cutFor(o))}</td><td class="n">${naira(cutFor(o))}</td>
     <td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : `<button class="btn sm" data-settle="${o.id}" data-on="${S.settled[o.id] ? 0 : 1}">${S.settled[o.id] ? 'Settled ✓ Undo' : 'Mark settled'}</button>`}</td></tr>`).join('');
   const rr = Object.entries(runners).sort((a,b) => b[1].n - a[1].n).map(([n,r]) => `<tr><td>${esc(n)}</td><td class="n">${r.n}</td><td class="n">${naira(r.earned)}</td><td class="n">${naira(r.owes)}</td></tr>`).join('');
+  const reports = lsGet('lazynile_reports', []);
+  const support = lsGet('lazynile_support', []);
+  const users = lsGet('lazynile_users', {});
+  const hours = Array(24).fill(0); S.orders.forEach(o => { if(o.createdAt) hours[new Date(o.createdAt).getHours()]++; });
+  const busiest = hours.some(Boolean) ? hours.indexOf(Math.max(...hours)) + ':00' : '—';
   return pageHead('Admin', 'Settlements', 'Track the 40% each runner owes LaZy Nile and control promo periods.') + `
     ${S.mode==='local' ? '<p class="note">Demo mode: this page reads orders saved in this browser. It will see orders from the main site only when both pages are opened from the same address.</p>' : ''}
     <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to LaZy Nile</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
     <div class="panel switch" style="display:flex;margin-bottom:8px"><div><h3>Promo: runners keep 100%</h3><p class="hint">Applies to deliveries marked done while it's on. Off means the usual 60/40 split.</p></div>
       <button class="btn ${S.promo?'primary':''}" id="promo" aria-pressed="${S.promo}">${S.promo ? 'Promo is on' : 'Turn promo on'}</button></div>
-    <section class="admin-sec"><h2>Ledger</h2>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Runner</th><th>Route</th><th class="n">Fee</th><th class="n">Runner 60%</th><th class="n">LaZy 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each runner owes appear here.</p></div>'}</section>
+    <section class="admin-sec"><div class="two"><div class="panel"><h3>Announcement</h3><p class="hint">Demo: shown on this browser only.</p><form id="announcementForm"><label>Banner text<input name="announcement" maxlength="200" value="${esc(lsGet('lazynile_announcement',''))}" placeholder="No deliveries after 9pm"></label><button class="btn primary sm">Save banner</button></form></div><div class="panel"><h3>Analytics</h3><p>Busiest order hour: <b>${busiest}</b></p><p>Top runner: <b>${esc(Object.entries(runners).sort((a,b)=>b[1].n-a[1].n)[0]?.[0] || '—')}</b></p></div></div></section>
+    <section class="admin-sec"><h2>Order search</h2><label>Search by item, customer, runner or ID<input id="orderSearch" placeholder="Search orders"></label><div id="searchResults" class="orders"></div></section>
+    <section class="admin-sec"><h2>Reports</h2>${reports.length ? reports.map(r=>`<div class="panel"><b>Order ${esc(r.order)} · @${esc(r.by)}</b><p>${esc(r.text)}</p></div>`).join('') : '<p class="hint">No local reports.</p>'}</section>
+    <section class="admin-sec"><h2>Support messages</h2>${support.length ? support.map(m=>`<div class="panel"><b>${m.fromAdmin?'Support →':'From'} @${esc(m.uid)}</b><p>${esc(m.text)}</p>${!m.fromAdmin ? `<button class="btn sm" data-reply="${esc(m.uid)}">Reply</button>` : ''}</div>`).join('') : '<p class="hint">No local messages.</p>'}</section>
+    <section class="admin-sec"><h2>User management</h2><p class="hint">Local demo accounts only. Restrictions are not secure without server enforcement.</p>${Object.entries(users).filter(([u,v])=>v.role!=='admin').map(([u,v])=>`<div class="price-row"><span>${esc(v.name)} · @${esc(u)}</span><button class="btn sm" data-suspend="${esc(u)}">${v.suspended?'Restore':'Suspend'}</button></div>`).join('') || '<p class="hint">No members yet.</p>'}</section>
+    <section class="admin-sec"><h2>Ledger</h2><button class="btn sm" id="exportCsv">Export CSV</button>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Runner</th><th>Route</th><th class="n">Fee</th><th class="n">Runner 60%</th><th class="n">LaZy 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each runner owes appear here.</p></div>'}</section>
     ${rr ? `<section class="admin-sec"><h2>By runner</h2><div class="tbl"><table style="min-width:420px"><thead><tr><th>Runner</th><th class="n">Orders</th><th class="n">Earned</th><th class="n">Owes</th></tr></thead><tbody>${rr}</tbody></table></div></section>` : ''}`;
 }
 
@@ -87,10 +97,15 @@ function render(){
     app.onclick = async e => {
       const t = e.target.closest('button'); if(!t) return;
       try{
+        if(t.id === 'exportCsv') { const csv = [['Order','Date','Runner','Route','Fee','Runner earnings','Owed','Settled'],...sorted().filter(o=>o.status==='done').map(o=>[o.id,new Date(o.doneAt||o.createdAt).toISOString(),o.runner?.name||'',o.from+' → '+o.to,o.fee,o.fee-cutFor(o),cutFor(o),!!S.settled[o.id]])].map(row=>row.map(v=>'"'+String(v).replace(/^[=+@\-\t\r]/, "'$&").replace(/"/g,'""')+'"').join(',')).join('\r\n'); const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); const a=document.createElement('a'); a.href=url; a.download='lazynile-ledger.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000); }
+        if(t.dataset.suspend){ const users=lsGet('lazynile_users',{}); if(users[t.dataset.suspend]){ users[t.dataset.suspend].suspended=!users[t.dataset.suspend].suspended; lsSet('lazynile_users',users); render(); } }
+        if(t.dataset.reply){ const text=prompt('Reply to @'+t.dataset.reply); if(text?.trim()){ const all=lsGet('lazynile_support',[]); all.push({uid:t.dataset.reply,text:text.trim(),fromAdmin:true,at:Date.now()}); lsSet('lazynile_support',all); render(); } }
         if(t.id === 'promo') await setPromo(!S.promo);
         if(t.dataset.settle) await setSettled(t.dataset.settle, t.dataset.on === '1');
       }catch(_){ toast('Could not save that change.'); }
     };
+    app.onsubmit = e => { if(e.target.id !== 'announcementForm') return; e.preventDefault(); lsSet('lazynile_announcement', new FormData(e.target).get('announcement').trim()); toast('Banner saved on this device'); };
+    $('#orderSearch').oninput = e => { const q=e.target.value.trim().toLowerCase(); $('#searchResults').innerHTML = q ? sorted().filter(o=>[o.id,o.item,o.name,o.runner?.name].some(x=>String(x||'').toLowerCase().includes(q))).map(o=>`<div class="order"><b>${esc(o.item)}</b><p>${esc(o.id)} · ${esc(o.name)} · ${esc(STATUS[o.status]||o.status)}</p></div>`).join('') || '<p>No matches.</p>' : ''; };
     return;
   }
   app.innerHTML = adminExists ? viewLogin() : viewSetup();
