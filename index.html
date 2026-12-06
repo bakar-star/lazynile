@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>LaZy Nile</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head><body>
+<header><div class="bar">
+  <a class="logo" href="#home" aria-label="LaZy Nile home"><span id="logoMark"></span><span>LaZy Nile<small>Campus errands</small></span></a>
+  <nav class="topnav" aria-label="Main">
+    <a href="#home" data-r="home">Home</a>
+    <a href="#board" data-r="board">Runner board<span class="count" id="openCount" hidden>0</span></a>
+    <a href="#chats" data-r="chats">Chats</a>
+  </nav>
+  <div class="auth" id="auth"></div>
+</div></header>
+<main class="wrap" id="app"></main>
+<nav class="tabbar" id="tabbar" aria-label="Mobile"></nav>
+<div id="review" hidden></div>
+<div id="chat" hidden></div>
+<div id="toast" class="toast" hidden role="status"></div>
+
+<script src="core.js"></script>
+<script>
+$('#logoMark').innerHTML = LOGO;
+function acceptText(o, r){
+  return `✅ Accepted\n\nRunner Name: ${r.name}\nPhone: ${r.phone}\nEstimated time: ${r.eta || '25-35 mins'}\nPay to: ${r.account}, ${r.bank}, ${r.accName || r.name}`;
+}
+function requestText(o){
+  return `${o.item}\nFrom: ${o.from}\nDeliver to: ${o.to}${o.room ? ', ' + o.room : ''}${o.inside ? ' (inside hostel)' : ''}\nDelivery fee: ${naira(o.fee)}${o.urgent ? '\nURGENT' : ''}${o.notes ? '\nNote: ' + o.notes : ''}`;
+}
+const payKey = () => 'lazynile_pay_' + (ME ? ME.username : 'x');
+const getPay = () => lsGet(payKey(), {});
+const setPay = v => lsSet(payKey(), {...getPay(), ...v});
+
+const ICON = {
+  food:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v8M4 3v5a3 3 0 0 0 3 3M10 3v5a3 3 0 0 1-3 3M7 11v10M17 21V3c-2.5 1.5-3 4.5-3 7h3"/></svg>',
+  box:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8"/></svg>',
+  print:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>',
+  bag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+  shirt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3L3 6l2 4 3-1v12h8V9l3 1 2-4-5-3a4 4 0 0 1-8 0z"/></svg>',
+  route:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7"/></svg>'
+};
+function footerHTML(){ return `<footer>
+  <div><a class="logo" href="#home"><span>LaZy Nile</span></a><p class="about">Student-run errand and delivery service for campus. Have your errands handled.</p></div>
+  <div><h3>Customers</h3><ul><li><a href="#order">Request an errand</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#faq">FAQ</a></li><li><a href="#login">Log in</a></li><li><a href="#signup">Sign up</a></li></ul></div>
+  <div><h3>Runners</h3><ul><li><a href="#board">Runner board</a></li><li><a href="#pricing">Earnings split</a></li></ul></div>
+  <div class="legal"><span>© ${new Date().getFullYear()} LaZy Nile. All rights reserved.</span><span>Runners keep 60% of each delivery fee. LaZy Nile keeps 40%.</span></div></footer>`; }
+
+function viewHome(){
+  const done = S.orders.filter(o => o.status === 'done').length;
+  const open = S.orders.filter(o => o.status === 'open').length;
+  const spots = Object.entries(SPOTS).map(([g, a]) => `<div><h3 style="margin-bottom:10px">${g}</h3><div class="chips">${a.map(x => `<span class="chip">${esc(x)}</span>`).join('')}</div></div>`).join('');
+  const svc = [
+    ['food','Food court pickups',"Cherry's Kitchen, Delicias, Pizza 360, shawarma and more, brought to your hostel while it's still hot."],
+    ['box','Car park parcels','Deliveries and packages waiting at the car park, carried to your door.'],
+    ['print','Printing and binding','Send documents to the print shop and get them back printed or bound.'],
+    ['bag','Mini mart and snacks','Water, drinks, snacks and small items from the mini mart.'],
+    ['shirt','Laundry drop-offs','Bags dropped to and collected from the campus laundry.'],
+    ['route','Hostel to hostel','Move something between hostels or from the hostel gate to your room.']
+  ].map(([i,t,d]) => `<div class="card"><div class="ico">${ICON[i]}</div><h3>${t}</h3><p>${d}</p></div>`).join('');
+  return `
+  <div class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Campus errand service</p>
+      <h1>Your errands, handled by students on campus.</h1>
+      <p class="lead">Request anything from the food court, car park, mini mart or print shop. A nearby runner accepts it and brings it to your hostel for ${naira(BASE_FEE)}.</p>
+      <div class="cta-row"><a class="btn primary lg" href="#order">Request an errand</a><a class="btn lg" href="#board">Become a runner</a></div>
+      <ul class="ticks"><li>Typical delivery in 25–35 minutes</li><li>Pay your runner by bank transfer</li><li>Lost or missing orders are refunded by LaZy Nile</li></ul>
+    </div>
+    ${heroPreview()}
+  </div>
+  <div class="band">
+    <div class="stat"><b>${naira(BASE_FEE)}</b><span>Starting delivery fee</span></div>
+    <div class="stat"><b>25–35 min</b><span>Typical delivery time</span></div>
+    <div class="stat"><b>${done}</b><span>Errands delivered</span></div>
+    <div class="stat"><b>${open}</b><span>Waiting for a runner</span></div>
+  </div>
+  <section id="how"><div class="sec-h"><p class="eyebrow">How it works</p><h2>From your room to your door in four steps</h2></div>
+    <ol class="steps">
+      <li><h3>Post your request</h3><p>Say what you need, where to get it and which hostel to deliver to. Add a room number or landmark.</p></li>
+      <li><h3>A runner accepts</h3><p>The first free runner takes it and sends you their name, phone number, ETA and account details.</p></li>
+      <li><h3>Pay and receive</h3><p>Pay for the items and the delivery fee by transfer. Message your runner if anything changes.</p></li>
+      <li><h3>Leave a review</h3><p>The runner marks the errand delivered. Your review helps reliable runners get more orders.</p></li>
+    </ol></section>
+  <section id="services"><div class="sec-h"><p class="eyebrow">What we run</p><h2>Everything between your hostel and the rest of campus</h2></div><div class="cards">${svc}</div></section>
+  <section id="pricing"><div class="sec-h"><p class="eyebrow">Pricing</p><h2>Simple fees, shared fairly</h2><p class="sub">Customers pay a flat delivery fee. Runners keep most of it.</p></div>
+    <div class="two">
+      <div class="panel"><h3>For customers</h3>
+        <div><div class="price-row"><span>Standard delivery</span><b>${naira(BASE_FEE)}</b></div><div class="price-row"><span>Heavy items, such as a pack of water</span><b>Agreed with runner</b></div><div class="price-row"><span>Long trips, such as the new student car park</span><b>Agreed with runner</b></div><div class="price-row"><span>Food and item cost</span><b>Paid separately</b></div></div>
+        <p class="hint">${naira(BASE_FEE)} is the starting price. The fee can rise with weight, distance and effort. Agree it before the runner leaves.</p></div>
+      <div class="panel"><h3>For runners</h3>
+        <div class="split" role="img" aria-label="Runner keeps 60 percent, LaZy Nile 40 percent"><div class="r">You keep ${naira(BASE_FEE*(1-CUT))} (60%)</div><div class="l">${naira(BASE_FEE*CUT)}</div></div>
+        <ul class="plain"><li>Anyone can accept orders. Accepting means you agree to the 60/40 split.</li><li>Settle the 40% with LaZy Nile after each delivery.</li><li>LaZy Nile covers refunds if an order goes missing.</li><li>During promo periods runners keep 100% with nothing to settle.</li></ul>
+        <div class="cta-row"><a class="btn dark sm" href="#board">Open the runner board</a></div></div>
+    </div></section>
+  <section><div class="sec-h"><p class="eyebrow">Coverage</p><h2>Where we pick up and deliver</h2></div>
+    <div class="two"><div class="panel">${spots}</div><div class="panel"><h3>Hostels we deliver to</h3><div class="chips">${HOSTELS.map(h => `<span class="chip">${h}</span>`).join('')}</div></div></div></section>
+  <section id="faq"><div class="sec-h"><p class="eyebrow">FAQ</p><h2>Common questions</h2></div>
+    <div style="max-width:780px">
+      <details><summary>Can a runner come inside a female hostel?</summary><p>Runners who aren't female can't go inside female hostels. Tick "Deliver inside the hostel" on your request and only a runner who is allowed in will take it. Otherwise your runner meets you at the hostel gate.</p></details>
+      <details><summary>How do I pay?</summary><p>Your runner sends you the item price and their account details when they reach the vendor. You pay by bank transfer. The delivery fee is paid to the runner as well.</p></details>
+      <details><summary>Why can the fee be higher than ${naira(BASE_FEE)}?</summary><p>${naira(BASE_FEE)} is the starting price. Heavy items, long distances and big orders take more effort, so the runner may agree a higher fee with you first.</p></details>
+      <details><summary>What if my order goes missing?</summary><p>LaZy Nile takes responsibility for the service. If an order goes missing the team handles the refund. Contact LaZy Nile as soon as it happens.</p></details>
+      <details><summary>How do I become a runner?</summary><p>Open the runner board and accept any open order. You keep 60% of the delivery fee and settle the other 40% with LaZy Nile after delivery.</p></details>
+    </div></section>
+  <section><div class="cta-band"><h2>Skip the walk. Stay in your room.</h2><p>Post your first errand now, or pick up orders on your way to class and earn on the side.</p><div class="cta-row"><a class="btn lg" href="#order">Request an errand</a></div></div></section>`;
+}
+
+/* ---------- auth views ---------- */
+let PREFILL = null;
+const PROTECTED = ['order','board','account','chats'];
+function renderAuth(){
+  const el = $('#auth'); if(!el) return;
+  el.innerHTML = ME
+    ? `<a class="who" href="#account" aria-label="Your account"><span class="av">${esc(initials(ME.name))}</span><span class="who-n">${esc(ME.name.split(' ')[0])}</span></a><a class="btn primary sm desk" href="#order">Request an errand</a><button class="btn sm desk" id="logoutBtn" type="button">Log out</button>`
+    : `<a class="btn sm desk" href="#login">Log in</a><a class="btn primary sm" href="#signup">Sign up</a>`;
+}
+onAuth = () => { renderAuth(); updateTabbar(); };
+const goNext = () => { const n = S.next || 'home'; S.next = null; location.hash = '#' + n; };
+function logout(){ closeChat(); closeReview(); signOut(); if(location.hash === '#home') render(); else location.hash = '#home'; }
+
+function viewLogin(){
+  return pageHead('Welcome back', 'Log in to LaZy Nile', 'Log in to request errands or pick up orders as a runner.') + `<div class="panel" style="max-width:520px"><form id="loginForm" novalidate>
+    <p class="note" id="authErr" role="alert" hidden></p>
+    <label for="l-user">Username<input id="l-user" autocomplete="username" autocapitalize="none" required></label>
+    <label for="l-pass">Password<input id="l-pass" type="password" autocomplete="current-password" required></label>
+    <div class="cta-row"><button class="btn primary lg" type="submit">Log in</button></div>
+    <p class="hint">New to LaZy Nile? <a href="#signup">Create an account</a></p></form></div>`;
+}
+function viewSignup(){
+  return pageHead('Create an account', 'Join LaZy Nile', 'One account lets you request errands and run them for other students.') + `<div class="panel" style="max-width:720px"><form id="signupForm" novalidate>
+    <p class="note" id="authErr" role="alert" hidden></p>
+    <div class="grid2">
+      <label for="s-name">Full name<input id="s-name" autocomplete="name" required></label>
+      <label for="s-phone">Phone number <small>Runners and customers call or text you here</small><input id="s-phone" inputmode="tel" autocomplete="tel" placeholder="0801 234 5678" required></label>
+      <label for="s-user">Username<input id="s-user" autocomplete="username" autocapitalize="none" required></label>
+      <span></span>
+      <label for="s-pass">Password <small>At least 6 characters</small><input id="s-pass" type="password" autocomplete="new-password" required></label>
+      <label for="s-conf">Confirm password<input id="s-conf" type="password" autocomplete="new-password" required></label>
+    </div>
+    <div class="cta-row"><button class="btn primary lg" type="submit">Create account</button></div>
+    <p class="hint">Already have an account? <a href="#login">Log in</a></p></form></div>`;
+}
+function bindAuth(){
+  const err = m => { const e = $('#authErr'); e.textContent = m; e.hidden = !m; };
+  $('#app').onsubmit = async e => {
+    e.preventDefault(); const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; err('');
+    try{
+      if(e.target.id === 'loginForm') await doLogin($('#l-user').value, $('#l-pass').value);
+      else await createAccount({name:$('#s-name').value, phone:$('#s-phone').value, username:$('#s-user').value, password:$('#s-pass').value, confirm:$('#s-conf').value}, 'member');
+      toast(e.target.id === 'loginForm' ? 'Logged in' : 'Account created'); goNext();
+    }catch(x){ err(x.message || 'Something went wrong. Try again.'); btn.disabled = false; }
+  };
+}
+function viewAccount(){
+  const p = getPay();
+  return pageHead('Account', esc(ME.name), '@' + esc(ME.username)) + `<div class="two">
+  <div class="panel"><h3>Contact details</h3><div class="price-row"><span>Name</span><b>${esc(ME.name)}</b></div><div class="price-row"><span>Phone</span><b>${esc(ME.phone)}</b></div><div class="price-row"><span>Username</span><b>${esc(ME.username)}</b></div>
+    ${p.account ? `<div class="price-row"><span>Payout account</span><b>${esc(p.bank)} ${esc(p.account)}</b></div>` : '<p class="hint">Your payout account is saved the first time you accept an order.</p>'}
+    ${ratingRow()}
+    <div><button class="btn" id="logoutBtn2" type="button">Log out</button></div></div>
+  <div class="panel"><form id="pwForm" novalidate><h3>Change password</h3>
+    <p class="note" id="authErr" role="alert" hidden></p>
+    <label for="p-old">Current password<input id="p-old" type="password" autocomplete="current-password" required></label>
+    <label for="p-new">New password <small>At least 6 characters</small><input id="p-new" type="password" autocomplete="new-password" required></label>
+    <div><button class="btn primary" type="submit">Update password</button></div></form></div></div>`;
+}
+function bindAccount(){
+  const app = $('#app');
+  app.onclick = e => { if(e.target.closest('#logoutBtn2')) logout(); };
+  app.onsubmit = async e => {
+    e.preventDefault(); const er = $('#authErr'); er.hidden = true;
+    try{
+      const u = await getUser(ME.username);
+      if((await hashPw($('#p-old').value, u.salt)) !== u.hash) throw new Error('Current password is incorrect.');
+      if($('#p-new').value.length < 6) throw new Error('New password must be at least 6 characters.');
+      const salt = newSalt(); await putUser(ME.username, {...u, salt, hash: await hashPw($('#p-new').value, salt)});
+      e.target.reset(); toast('Password updated');
+    }catch(x){ er.textContent = x.message; er.hidden = false; }
+  };
+}
+function bindHome(){
+  $('#app').onclick = e => {
+    if(e.target.closest('#tryExample')){ PREFILL = {item:'Jollof rice, chicken and plantain', from:"Cherry's Kitchen", to:'Lake Victoria', room:'Room 212'}; location.hash = '#order'; }
+  };
+}
+
+/* ---------- request an errand ---------- */
+function viewOrder(){
+  const opts = Object.entries(SPOTS).map(([g,a]) => `<optgroup label="${g}">${a.map(x => `<option>${esc(x)}</option>`).join('')}</optgroup>`).join('');
+  return pageHead('Request an errand', 'Tell us what to fetch', 'A runner will accept your request and message you with their details and ETA.') + `
+  <div class="layout">
+  <div class="panel"><form id="orderForm" novalidate>
+    <p class="note" id="orderErr" role="alert" hidden></p>
+    <fieldset><legend>Errand</legend>
+      <label for="f-item">What do you need? <small>Include quantities and extras</small>
+        <textarea id="f-item" required placeholder="Jollof rice, chicken and plantain"></textarea></label>
+      <div class="grid2">
+        <label for="f-from">Pick up from <select id="f-from">${opts}</select></label>
+        <label for="f-to">Deliver to <select id="f-to">${HOSTELS.map(h => `<option>${h}</option>`).join('')}</select></label>
+        <label for="f-room">Room or landmark <small>Optional</small><input id="f-room" placeholder="Room 340, or front gate"></label>
+        <label for="f-extra">Extra on the delivery fee <small>For heavy items or long trips</small>
+          <select id="f-extra"><option value="0">None</option><option value="300">+₦300</option><option value="500">+₦500</option><option value="1000">+₦1,000</option><option value="2000">+₦2,000</option></select></label>
+      </div>
+      <label for="f-notes">Note for the runner <small>Optional</small><input id="f-notes" placeholder="e.g. no pepper, call when you arrive"></label>
+      <label class="check" for="f-inside"><input type="checkbox" id="f-inside"><span>Deliver inside the hostel<small>Only runners who are allowed inside will take it</small></span></label>
+      <label class="check" for="f-urgent"><input type="checkbox" id="f-urgent"><span>This is urgent<small>Urgent requests are highlighted for runners</small></span></label>
+    </fieldset>
+    <fieldset><legend>Your contact</legend>
+      <div class="price-row" style="border:0;padding:0"><span>Posting as <b>${esc(ME.name)}</b></span><span class="muted">${esc(ME.phone)}</span></div>
+      <p class="hint">The runner will call or text this number. <a href="#account">View account</a></p>
+    </fieldset>
+    <div class="cta-row"><button class="btn primary lg" type="submit">Post request</button><a class="btn lg" href="#home">Cancel</a></div>
+  </form></div>
+  <aside class="panel"><h3>Summary</h3>
+    <div class="fee-box"><span>Delivery fee</span><b id="feeShow">${naira(BASE_FEE)}</b></div>
+    <p class="hint">Food and item cost is separate. Your runner sends you the price and their account number when they reach the vendor.</p>
+    <h3 style="margin-top:6px">What happens next</h3>
+    <ul class="plain"><li>Your request appears on the runner board straight away.</li><li>A runner accepts and messages you their details.</li><li>You pay by transfer and receive your order.</li></ul></aside>
+  </div>`;
+}
+function bindOrder(){
+  const f = $('#orderForm'), show = () => $('#feeShow').textContent = naira(BASE_FEE + +$('#f-extra').value);
+  if(PREFILL){ const p = PREFILL; PREFILL = null; $('#f-item').value = p.item; $('#f-from').value = p.from; $('#f-to').value = p.to; $('#f-room').value = p.room || ''; }
+  $('#f-extra').addEventListener('change', show);
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    const er = $('#orderErr'), item = $('#f-item').value.trim();
+    if(item.length < 3){ er.textContent = 'Tell us what you need so a runner knows what to fetch.'; er.hidden = false; $('#f-item').focus(); return; }
+    er.hidden = true;
+    const o = {
+      id: 'o' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), createdAt: Date.now(), status: 'open',
+      item, from: $('#f-from').value, to: $('#f-to').value, room: $('#f-room').value.trim(), notes: $('#f-notes').value.trim(),
+      inside: $('#f-inside').checked, urgent: $('#f-urgent').checked, fee: BASE_FEE + +$('#f-extra').value,
+      uid: ME.username, name: ME.name, phone: ME.phone
+    };
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+    try{ await putOrder(o); toast('Request posted'); boardFilter = 'mine'; location.hash = '#board'; }
+    catch(err){ toast('Could not post. Check your connection and try again.'); btn.disabled = false; }
+  });
+}
+
+/* ---------- runner board ---------- */
+let boardFilter = 'open', acceptingId = null;
+function orderCard(o){
+  const me = {name:ME.name, phone:ME.phone, ...getPay()};
+  const mine = o.uid === ME.username, myRun = !!(o.runner && o.runner.uid === ME.username);
+  let body = '';
+  if(o.notes) body += `<div class="meta"><span>Note: <b>${esc(o.notes)}</b></span></div>`;
+  if(o.runner) body += `<div class="meta"><span>Runner: <b>${esc(o.runner.name)}</b></span><span class="num">${esc(o.runner.phone)}</span><span>ETA ${esc(o.runner.eta)}</span>${ratingChip(o.runner.uid)}</div>`;
+  if(o.status === 'done' && myRun) body += `<div class="meta"><span>You earned <b class="num">${naira(o.fee - cutFor(o))}</b></span><span>${cutFor(o) ? 'Settle <b class="num">' + naira(cutFor(o)) + '</b> with LaZy Nile' : 'No settlement (promo)'}</span></div>`;
+  let acts = `<button class="btn sm" data-copy="${o.id}">Copy for WhatsApp</button>`;
+  if(o.status === 'open') acts = (mine ? '<span class="hint" style="align-self:center">Your request</span>' : `<button class="btn primary sm" data-accept="${o.id}">Accept this order</button>`) + acts + (mine ? `<button class="btn sm" data-cancel="${o.id}">Cancel</button>` : '');
+  if(o.status === 'taken') acts = (myRun ? `<button class="btn dark sm" data-done="${o.id}">Mark delivered</button><button class="btn sm" data-accept-text="${o.id}">Copy accept message</button>` : '') + acts + ((mine || myRun) ? `<button class="btn sm" data-cancel="${o.id}">Cancel</button>` : '');
+  if((o.status === 'taken' || o.status === 'done') && (mine || myRun)) acts = `<button class="btn primary sm" data-chat="${o.id}">Chat</button>` + acts;
+  if(o.review) body += `<div class="meta"><span>Review: <b>${starsStr(o.review.stars)}</b>${o.review.text ? ' “' + esc(o.review.text) + '”' : ''}</span></div>`;
+  if(o.status === 'done' && mine && !o.review) acts = `<button class="btn dark sm" data-review="${o.id}">Leave a review</button>` + acts;
+  const form = acceptingId === o.id ? acceptForm(o, me) : '';
+  return `<article class="order ${o.urgent && o.status==='open' ? 'urgent' : ''}">
+    <div class="o-top"><div class="o-item">${esc(o.item)}</div><span class="badge b-${o.status}">${STATUS[o.status]}</span></div>
+    <div class="route"><span>${esc(o.from)}</span><i>→</i><span>${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}</span>${o.inside ? '<span>Inside hostel</span>' : ''}${o.urgent ? '<span class="u">Urgent</span>' : ''}</div>
+    <div class="meta"><span>${esc(o.name)}</span><span class="num">${esc(o.phone)}</span><span class="num">${naira(o.fee)} fee</span><span>${ago(o.createdAt)}</span></div>
+    ${body}<div class="actions">${acts}</div>${form}</article>`;
+}
+function acceptForm(o, me){
+  return `<form class="accept" data-acc-form="${o.id}">
+    <h3>Your details</h3><p class="hint">Sent to the customer so they can pay you. Saved on this device for next time.</p>
+    <div class="grid2">
+      <label>Your name<input name="name" required value="${esc(me.name||'')}"></label>
+      <label>Your phone<input name="phone" required inputmode="tel" value="${esc(me.phone||'')}"></label>
+      <label>Bank<input name="bank" required value="${esc(me.bank||'Moniepoint')}"></label>
+      <label>Account number<input name="account" required inputmode="numeric" pattern="[0-9]{10}" maxlength="10" title="10-digit account number" value="${esc(me.account||'')}"></label>
+      <label>Account name<input name="accName" value="${esc(me.accName||'')}"></label>
+      <label>Estimated time<select name="eta"><option>10-20 mins</option><option selected>25-35 mins</option><option>40-60 mins</option></select></label>
+    </div>
+    <p class="hint">By accepting, you agree to keep ${naira(o.fee * (1-CUT))} and settle ${naira(cutFor({fee:o.fee}))} with LaZy Nile after delivery${S.promo ? ' (waived during the current promo)' : ''}.</p>
+    <div class="actions"><button class="btn primary sm" type="submit">Accept and get message</button><button class="btn sm" type="button" data-acc-cancel>Not now</button></div></form>`;
+}
+function viewBoard(){
+  const all = sorted();
+  const isMineO = o => o.uid === ME.username || (o.runner && o.runner.uid === ME.username);
+  const counts = {open:0,taken:0,done:0,cancelled:0}; all.forEach(o => counts[o.status]++); counts.mine = all.filter(isMineO).length;
+  const list = all.filter(o => boardFilter === 'all' || (boardFilter === 'mine' ? isMineO(o) : o.status === boardFilter));
+  const tabs = [['open','Open'],['mine','Mine'],['taken','In progress'],['done','Delivered'],['all','All']];
+  let inner;
+  if(!S.ready) inner = `<div class="empty"><p>Loading the board…</p></div>`;
+  else if(!list.length) inner = `<div class="empty"><h3>${all.length ? 'Nothing here right now' : 'No requests yet'}</h3><p>${all.length ? 'Try another filter.' : 'Requests appear here the moment a student posts one.'}</p><div class="cta-row"><a class="btn primary" href="#order">Post a request</a></div></div>`;
+  else inner = `<div class="orders">${list.map(orderCard).join('')}</div>`;
+  return pageHead('Runner board', 'Open errands', 'Accept an order to get the message to send your customer, then mark it delivered. You keep '+naira(BASE_FEE*(1-CUT))+' of every '+naira(BASE_FEE)+' fee.') + `
+    ${S.timeout ? '<p class="note">Having trouble reaching the live board. What you see may be out of date.</p>' : ''}
+    ${S.mode==='local' ? '<p class="note">Demo mode: orders are saved only in this browser. To test as a runner, log out and sign in with a second account.</p>' : ''}
+    <div class="toolbar">${tabs.map(([k,l]) => `<button class="pill-btn" data-filter="${k}" aria-pressed="${boardFilter===k}">${l}${k==='all'?'':' ('+counts[k]+')'}</button>`).join('')}</div>${inner}`;
+}
+function bindBoard(){
+  const app = $('#app');
+  const get = id => S.orders.find(o => o.id === id);
+  app.onclick = async e => {
+    const t = e.target.closest('button'); if(!t) return;
+    if(t.dataset.filter){ boardFilter = t.dataset.filter; return render(); }
+    if(t.dataset.accept){ acceptingId = t.dataset.accept; return render(); }
+    if(t.hasAttribute('data-acc-cancel')){ acceptingId = null; return render(); }
+    if(t.dataset.copy){ const o = get(t.dataset.copy); return o && copy(requestText(o), 'Request copied'); }
+    if(t.dataset.acceptText){ const o = get(t.dataset.acceptText); return o && o.runner && copy(acceptText(o, o.runner), 'Accept message copied'); }
+    if(t.dataset.cancel){ const cur = get(t.dataset.cancel); if(!cur || cur.status === 'done' || cur.status === 'cancelled') return; try{ await putOrder({...cur, status:'cancelled'}); toast('Cancelled'); }catch(_){ toast('Could not update'); } return; }
+    if(t.dataset.done){
+      const cur = get(t.dataset.done); if(!cur || cur.status !== 'taken') return;
+      const o = {...cur, status:'done', doneAt:Date.now()}; o.cut = S.promo ? 0 : Math.round(o.fee*CUT);
+      try{ await putOrder(o); toast(o.cut ? `Delivered. Settle ${naira(o.cut)} with LaZy Nile.` : 'Delivered. No settlement during the promo.'); }catch(_){ toast('Could not update'); } return;
+    }
+  };
+  app.onsubmit = async e => {
+    const f = e.target.closest('[data-acc-form]'); if(!f) return; e.preventDefault();
+    const d = Object.fromEntries(new FormData(f)); const id = f.dataset.accForm;
+    const cur = get(id);
+    if(!cur || cur.status !== 'open'){ acceptingId = null; toast('Sorry, that order is no longer available.'); return render(); }
+    if(cur.uid === ME.username){ toast("You can't accept your own request."); return; }
+    setPay({bank:d.bank, account:d.account, accName:d.accName});
+    const o = {...cur, status:'taken', takenAt:Date.now(), runner:{...d, uid:ME.username}};
+    try{
+      await putOrder(o); acceptingId = null; boardFilter = 'mine'; render();
+      const ok = await copy(acceptText(o, d), 'Accepted. Message copied: paste it to the customer');
+      if(!ok) toast('Accepted. Tap "Copy accept message" on the order.');
+    }catch(_){ toast('Could not accept. Try again.'); }
+  };
+}
+
+/* ---------- chat ---------- */
+const CHAT = {oid:null, unsub:null, rec:null, stream:null, chunks:[], timer:null, t0:0, cancelled:false, shown:new Set()};
+const I_IMG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/></svg>';
+const I_MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const fmtSec = s => Math.floor(s/60) + ':' + String(s%60).padStart(2,'0');
+const clock = ts => new Date(ts).toLocaleTimeString('en-NG',{hour:'numeric',minute:'2-digit'});
+const canChat = o => !!(o && ME && o.runner && (o.uid === ME.username || o.runner.uid === ME.username));
+function openChat(oid){
+  const o = S.orders.find(x => x.id === oid);
+  if(!canChat(o)) return toast('Chat opens once a runner accepts.');
+  closeChat(); CHAT.oid = oid; CHAT.shown = new Set();
+  const peer = o.uid === ME.username ? o.runner.name : o.name;
+  const el = $('#chat'); el.hidden = false;
+  el.innerHTML = `<div class="chat-back" data-chat-close></div>
+  <section class="chat" role="dialog" aria-label="Chat with ${esc(peer)}">
+    <div class="chat-h"><div><b>${esc(peer)}</b><small>${esc(o.item)}</small></div><button class="btn sm" type="button" data-chat-close>Close</button></div>
+    <div class="chat-list" id="cm-list"><p class="chat-empty">Say hello. Agree the final fee, send a photo of the item or leave a voice note.</p></div>
+    <div class="chat-rec" id="cm-rec" hidden><span class="dot"></span><span id="cm-time">0:00</span><button class="btn sm" type="button" id="cm-cancel">Cancel</button><button class="btn primary sm" type="button" id="cm-stop">Send</button></div>
+    <form class="chat-in" id="cm-form" autocomplete="off">
+      <button class="icon-btn" type="button" id="cm-img" aria-label="Send an image">${I_IMG}</button>
+      <input type="file" id="cm-file" accept="image/*" hidden>
+      <input id="cm-text" placeholder="Message" aria-label="Message">
+      <button class="icon-btn" type="button" id="cm-mic" aria-label="Record a voice message">${I_MIC}</button>
+      <button class="btn primary sm" type="submit">Send</button>
+    </form>
+  </section>`;
+  CHAT.unsub = chatWatch(oid, drawMsgs);
+}
+function closeChat(){
+  if(CHAT.unsub){ CHAT.unsub(); CHAT.unsub = null; }
+  CHAT.cancelled = true;
+  if(CHAT.rec && CHAT.rec.state !== 'inactive'){ try{ CHAT.rec.stop(); }catch(e){} }
+  recCleanup(); CHAT.rec = null; CHAT.oid = null;
+  const el = $('#chat'); if(el){ el.hidden = true; el.innerHTML = ''; }
+}
+function drawMsgs(msgs){
+  const list = $('#cm-list'); if(!list) return;
+  if(msgs.length < CHAT.shown.size){ list.innerHTML = ''; CHAT.shown = new Set(); }
+  const fresh = msgs.filter(m => !CHAT.shown.has(m.id));
+  if(!fresh.length) return;
+  const empty = list.querySelector('.chat-empty'); if(empty) empty.remove();
+  const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 120;
+  const mineLast = fresh[fresh.length-1].uid === ME.username;
+  fresh.forEach(m => {
+    CHAT.shown.add(m.id);
+    const body = m.type === 'image' ? `<img src="${esc(m.data)}" alt="Image sent by ${esc(m.name)}">`
+      : m.type === 'voice' ? `<audio controls preload="metadata" src="${esc(m.data)}"></audio><span class="hint" style="color:inherit;opacity:.75">Voice message · ${fmtSec(m.dur||0)}</span>`
+      : `<span>${esc(m.text)}</span>`;
+    list.insertAdjacentHTML('beforeend', `<div class="cm ${m.uid === ME.username ? 'me' : ''}">${body}<time>${clock(m.at)}</time></div>`);
+  });
+  if(nearEnd || mineLast) list.scrollTop = list.scrollHeight;
+}
+async function sendMsg(p){
+  if(!CHAT.oid) return;
+  const m = {id:'m' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), oid:CHAT.oid, uid:ME.username, name:ME.name, at:Date.now(), type:'text', ...p};
+  try{ await chatSend(m); return true; }
+  catch(e){ toast('Could not send. Storage may be full or the connection dropped.'); return false; }
+}
+function compressImage(file){
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      let max = 960, q = .72;
+      for(;;){
+        const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const d = c.toDataURL('image/jpeg', q);
+        if(d.length < 600000 || max < 400) return res(d);
+        max -= 160; q -= .07;
+      }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
+    img.src = url;
+  });
+}
+const blobToDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+function recCleanup(){
+  clearInterval(CHAT.timer);
+  if(CHAT.stream){ CHAT.stream.getTracks().forEach(t => t.stop()); CHAT.stream = null; }
+  const r = $('#cm-rec'); if(r) r.hidden = true;
+  const f = $('#cm-form'); if(f) f.hidden = false;
+}
+async function recStart(){
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return toast('Voice messages are not supported in this browser.');
+  try{ CHAT.stream = await navigator.mediaDevices.getUserMedia({audio:true}); }
+  catch(e){ return toast('Allow microphone access to send voice messages.'); }
+  const mt = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  CHAT.chunks = []; CHAT.cancelled = false;
+  const r = new MediaRecorder(CHAT.stream, mt ? {mimeType:mt, audioBitsPerSecond:24000} : {audioBitsPerSecond:24000});
+  CHAT.rec = r;
+  r.ondataavailable = e => { if(e.data && e.data.size) CHAT.chunks.push(e.data); };
+  r.onstop = async () => {
+    const dur = Math.round((Date.now() - CHAT.t0) / 1000), type = r.mimeType || mt || 'audio/webm';
+    recCleanup();
+    if(CHAT.cancelled || !CHAT.oid) return;
+    if(dur < 1) return toast('Too short. Hold on a little longer.');
+    const data = await blobToDataURL(new Blob(CHAT.chunks, {type}));
+    if(data.length > 900000) return toast('That recording is too large. Keep it shorter.');
+    sendMsg({type:'voice', data, dur});
+  };
+  r.start(); CHAT.t0 = Date.now();
+  $('#cm-rec').hidden = false; $('#cm-form').hidden = true; $('#cm-time').textContent = '0:00';
+  CHAT.timer = setInterval(() => {
+    const s = Math.round((Date.now() - CHAT.t0) / 1000); const t = $('#cm-time'); if(t) t.textContent = fmtSec(s);
+    if(s >= 90 && r.state !== 'inactive') r.stop();
+  }, 500);
+}
+$('#chat').addEventListener('click', e => {
+  if(e.target.closest('[data-chat-close]')) return closeChat();
+  if(e.target.closest('#cm-img')) return $('#cm-file').click();
+  if(e.target.closest('#cm-mic')) return recStart();
+  if(e.target.closest('#cm-cancel')){ CHAT.cancelled = true; if(CHAT.rec && CHAT.rec.state !== 'inactive') CHAT.rec.stop(); else recCleanup(); return; }
+  if(e.target.closest('#cm-stop')){ CHAT.cancelled = false; if(CHAT.rec && CHAT.rec.state !== 'inactive') CHAT.rec.stop(); return; }
+  const im = e.target.closest('.cm img');
+  if(im){ const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = '<img alt="">'; lb.firstChild.src = im.src; lb.onclick = () => lb.remove(); $('#chat').appendChild(lb); }
+});
+$('#chat').addEventListener('submit', async e => {
+  e.preventDefault();
+  const i = $('#cm-text'), text = i.value.trim(); if(!text) return;
+  i.value = ''; if(!(await sendMsg({type:'text', text}))) i.value = text;
+});
+$('#chat').addEventListener('change', async e => {
+  if(e.target.id !== 'cm-file') return;
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  if(!f.type.startsWith('image/')) return toast('Choose an image file.');
+  try{ sendMsg({type:'image', data: await compressImage(f)}); }catch(_){ toast('Could not read that image.'); }
+});
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && CHAT.oid){ const lb = $('.lightbox'); lb ? lb.remove() : closeChat(); } });
+
+/* ---------- ratings, reviews, hero preview, chats list ---------- */
+const starsStr = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+function ratingOf(uid){
+  const r = S.orders.filter(o => o.runner && o.runner.uid === uid && o.review);
+  return r.length ? {n:r.length, avg:r.reduce((a,o) => a + o.review.stars, 0) / r.length} : {n:0, avg:0};
+}
+const ratingChip = uid => { const r = ratingOf(uid); return r.n ? `<span>★ <b>${r.avg.toFixed(1)}</b> (${r.n})</span>` : '<span>New runner</span>'; };
+function ratingRow(){ const r = ratingOf(ME.username); return r.n ? `<div class="price-row"><span>Runner rating</span><b>★ ${r.avg.toFixed(1)} (${r.n} review${r.n > 1 ? 's' : ''})</b></div>` : ''; }
+
+let RV = null;
+function openReview(oid){
+  const o = S.orders.find(x => x.id === oid);
+  if(!o || !ME || o.uid !== ME.username || o.status !== 'done' || !o.runner) return toast('Reviews open once your errand is delivered.');
+  if(o.review) return toast('You already reviewed this errand.');
+  RV = {oid, stars:0};
+  const el = $('#review'); el.hidden = false;
+  el.innerHTML = `<div class="chat-back" data-rv-close></div>
+  <form class="modal" id="rvForm" role="dialog" aria-label="Review ${esc(o.runner.name)}" novalidate>
+    <h3>How was ${esc(o.runner.name)}?</h3>
+    <p class="hint">${esc(o.item)}</p>
+    <div class="stars" role="radiogroup" aria-label="Rating">${[1,2,3,4,5].map(n => `<button type="button" data-star="${n}" role="radio" aria-checked="false" aria-label="${n} star${n > 1 ? 's' : ''}">★</button>`).join('')}</div>
+    <p class="note" id="rvErr" role="alert" hidden>Pick a star rating first.</p>
+    <label>Comment <small>Optional</small><textarea id="rv-text" maxlength="300" placeholder="Fast, friendly, food still hot…"></textarea></label>
+    <div class="cta-row"><button class="btn primary" type="submit">Submit review</button><button class="btn" type="button" data-rv-close>Not now</button></div>
+  </form>`;
+}
+function closeReview(){ RV = null; const el = $('#review'); el.hidden = true; el.innerHTML = ''; }
+$('#review').addEventListener('click', e => {
+  if(e.target.closest('[data-rv-close]')) return closeReview();
+  const b = e.target.closest('[data-star]'); if(!b) return;
+  RV.stars = +b.dataset.star;
+  document.querySelectorAll('#review [data-star]').forEach(x => { const on = +x.dataset.star <= RV.stars; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(+x.dataset.star === RV.stars)); });
+  $('#rvErr').hidden = true;
+});
+$('#review').addEventListener('submit', async e => {
+  e.preventDefault();
+  if(!RV.stars){ $('#rvErr').hidden = false; return; }
+  const cur = S.orders.find(x => x.id === RV.oid); if(!cur) return closeReview();
+  try{ await putOrder({...cur, review:{stars:RV.stars, text:$('#rv-text').value.trim(), at:Date.now(), by:ME.username}}); closeReview(); toast('Thanks for your review'); }
+  catch(_){ toast('Could not save your review. Try again.'); }
+});
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-chat]'); if(c) return openChat(c.dataset.chat);
+  const r = e.target.closest('[data-review]'); if(r) openReview(r.dataset.review);
+});
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && RV) closeReview(); });
+
+function myActive(){
+  if(!ME) return null;
+  const mineO = sorted().filter(o => o.uid === ME.username || (o.runner && o.runner.uid === ME.username));
+  return mineO.find(o => o.status === 'open' || o.status === 'taken')
+    || mineO.find(o => o.status === 'done' && o.uid === ME.username && !o.review)
+    || mineO.find(o => o.status === 'done') || null;
+}
+function heroPreview(){
+  const o = myActive();
+  if(!o) return `<aside class="preview" aria-label="Example request">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span class="tag">Example request</span><span class="badge b-taken">Runner on the way</span></div>
+      <div><h3>Jollof rice, chicken and plantain</h3><p class="muted" style="font-size:.9rem;margin-top:4px">Cherry's Kitchen → Lake Victoria, Room 212</p></div>
+      <ol class="track">
+        <li class="on"><div><b>Request posted</b></div><time>12:03</time></li>
+        <li class="on"><div><b>Accepted by a runner</b><span>ETA 25–35 mins</span></div><time>12:07</time></li>
+        <li class="now"><div><b>Picking up and delivering</b></div><time>Now</time></li>
+        <li><div><b>Delivered</b><span>Leave a review</span></div><time></time></li>
+      </ol>
+      <div class="fee-box" style="padding:10px 14px"><span style="font-size:.9rem">Delivery fee</span><b style="font-size:1.25rem">${naira(BASE_FEE)}</b></div>
+      <button class="btn primary" id="tryExample" type="button">Try this request</button>
+    </aside>`;
+  const mine = o.uid === ME.username, st = o.status, t = ts => ts ? clock(ts) : '';
+  const steps = [
+    ['on','Request posted','',t(o.createdAt)],
+    st === 'open' ? ['now','Waiting for a runner','Runners are being notified',''] : ['on','Accepted by ' + esc(o.runner.name),'ETA ' + esc(o.runner.eta), t(o.takenAt)],
+    st === 'open' ? ['','Picking up and delivering','',''] : st === 'taken' ? ['now','Picking up and delivering','','Now'] : ['on','Picked up and delivered','',''],
+    st === 'done' ? ['on','Delivered', o.review ? 'Reviewed ' + starsStr(o.review.stars) : (mine ? 'Leave a review' : ''), t(o.doneAt)] : ['','Delivered','','']
+  ];
+  const acts = [];
+  if(canChat(o)) acts.push(`<button class="btn primary" data-chat="${o.id}">Chat with ${esc(mine ? o.runner.name : o.name)}</button>`);
+  if(st === 'done' && mine && !o.review) acts.push(`<button class="btn dark" data-review="${o.id}">Leave a review</button>`);
+  acts.push(`<a class="btn" href="#board">${st === 'open' ? 'View on board' : 'Open order'}</a>`);
+  return `<aside class="preview" aria-label="Your current errand">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><span class="tag">${mine ? 'Your latest request' : 'Your current delivery'}</span><span class="badge b-${st}">${STATUS[st]}</span></div>
+      <div><h3 style="overflow-wrap:anywhere">${esc(o.item)}</h3><p class="muted" style="font-size:.9rem;margin-top:4px">${esc(o.from)} → ${esc(o.to)}${o.room ? ', ' + esc(o.room) : ''}${o.inside ? ' · inside hostel' : ''}</p></div>
+      <ol class="track">${steps.map(([c,a,b,tm]) => `<li class="${c}"><div><b>${a}</b>${b ? `<span>${b}</span>` : ''}</div><time>${tm}</time></li>`).join('')}</ol>
+      ${o.runner ? `<div class="meta"><span>Runner: <b>${esc(o.runner.name)}</b></span><span class="num">${esc(o.runner.phone)}</span>${ratingChip(o.runner.uid)}</div>` : ''}
+      <div class="fee-box" style="padding:10px 14px"><span style="font-size:.9rem">Delivery fee</span><b style="font-size:1.25rem">${naira(o.fee)}</b></div>
+      <div class="actions" style="display:grid;gap:8px">${acts.join('')}</div>
+    </aside>`;
+}
+function viewChats(){
+  const list = sorted().filter(canChat);
+  const body = list.length ? `<div class="orders">${list.map(o => { const peer = o.uid === ME.username ? o.runner.name : o.name;
+    return `<article class="order"><div class="o-top"><div class="o-item">${esc(peer)}</div><span class="badge b-${o.status}">${STATUS[o.status]}</span></div><div class="meta"><span>${esc(o.item)}</span><span>${esc(o.from)} → ${esc(o.to)}</span></div><div class="actions"><button class="btn primary sm" data-chat="${o.id}">Open chat</button></div></article>`; }).join('')}</div>`
+    : `<div class="empty"><h3>No conversations yet</h3><p>A chat opens as soon as a runner accepts your request, or when you accept someone else's.</p><div class="cta-row"><a class="btn primary" href="#order">Request an errand</a><a class="btn" href="#board">Runner board</a></div></div>`;
+  return pageHead('Chats', 'Your conversations', 'Message your runner or customer, and send voice notes and photos.') + body;
+}
+
+/* ---------- mobile tab bar ---------- */
+const TI = {
+  home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg>',
+  board:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>',
+  order:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  chats:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/></svg>',
+  account:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>'
+};
+function updateTabbar(){
+  const r = route(), cur = ['login','signup','account'].includes(r) ? 'account' : r;
+  const n = S.orders.filter(o => o.status === 'open').length;
+  const items = [['home','#home','Home'],['board','#board','Board'],['order','#order','Request'],['chats','#chats','Chats'],['account', ME ? '#account' : '#login', ME ? 'Account' : 'Log in']];
+  $('#tabbar').innerHTML = items.map(([k,h,l]) => `<a href="${h}" ${cur === k ? 'aria-current="page"' : ''} class="${k === 'order' ? 'fab' : ''}"><span class="ti">${TI[k]}${k === 'board' && n ? `<em>${n}</em>` : ''}</span>${l}</a>`).join('');
+}
+
+/* ---------- router ---------- */
+const views = {home:[viewHome,bindHome], order:[viewOrder,bindOrder], board:[viewBoard,bindBoard], login:[viewLogin,bindAuth], signup:[viewSignup,bindAuth], account:[viewAccount,bindAccount], chats:[viewChats,() => {}]};
+function route(){ const r = location.hash.slice(1); return views[r] ? r : 'home'; }
+const SECTIONS = ['how','services','pricing','faq'];
+function updateCount(){ const n = S.orders.filter(o => o.status === 'open').length, c = $('#openCount'); c.hidden = !n; c.textContent = n; updateTabbar(); }
+function render(){
+  const r = route(), app = $('#app');
+  if(PROTECTED.includes(r)){
+    if(!S.authReady){ app.innerHTML = '<div class="empty" style="margin-top:48px"><p>Loading…</p></div>'; return; }
+    if(!ME){ S.next = r; location.hash = '#login'; return; }
+  }
+  if((r === 'login' || r === 'signup') && ME){ location.hash = '#home'; return; }
+  document.querySelectorAll('nav a').forEach(a => a.dataset.r === r ? a.setAttribute('aria-current','page') : a.removeAttribute('aria-current'));
+  updateCount();
+  app.onclick = app.onsubmit = null;
+  const [v, b] = views[r];
+  app.innerHTML = v() + footerHTML();
+  b && b();
+}
+window.addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if(SECTIONS.includes(h)){ if(route() !== 'home' || !document.getElementById(h)) render(); const el = document.getElementById(h); el && el.scrollIntoView(); return; }
+  window.scrollTo(0,0); render();
+});
+subs.add(() => {
+  const r = route();
+  if(r === 'order' || r === 'account' || r === 'login' || r === 'signup'){ updateCount(); return; }
+  if(document.activeElement && document.activeElement.closest('[data-acc-form]')){ updateCount(); return; }
+  render();
+});
+render();
+renderAuth();
+$('#auth').addEventListener('click', e => { if(e.target.closest('#logoutBtn')) logout(); });
+initData().then(async () => { await restoreSession(); S.authReady = true; renderAuth(); render(); });
+</script>
+</body></html>
