@@ -258,3 +258,11 @@ footer .about{color:var(--muted);max-width:38ch;margin-top:12px}
   nav a{padding:8px 10px}
 }
 .chat{max-height:100dvh}
+/* Prototype additions */
+.network-note,.announcement{padding:11px 24px;text-align:center;font-size:.9rem;font-weight:600}
+.network-note{background:#fff1d6;color:#664308}.announcement{background:var(--brand);color:var(--on-brand)}
+.receipt{margin-top:16px;padding:16px;border:1px solid #e1e5e2;border-radius:12px}
+.chat-links{display:flex;gap:18px;padding:8px 16px;border-bottom:1px solid #eee;font-size:.85rem}
+.quick-replies{display:flex;gap:6px;overflow-x:auto;padding:8px 12px}.quick-replies button{white-space:nowrap;font-size:.78rem}
+.support-list{max-height:260px;overflow:auto;margin:12px 0}.support-list p{padding:8px;border-bottom:1px solid #eee}
+.b-bought,.b-onway{background:#e6f3ee;color:#236548}
