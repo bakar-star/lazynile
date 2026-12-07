@@ -5,8 +5,11 @@ const SPOTS = {
   'Food court':["Cherry's Kitchen",'Delicias','Pizza 360','Street Food','W Sauce','Suya 17','Plates and Perks','Quick Fix','Dot Cafe',"B's Chops and Grill","Yammy's",'Trailblazers',"Freeny's","Zulky's",'Paparimz'],
   'Around campus':['Car park','Mini mart','Front of hostel','Opposite hostel','Print shop (boys hostel)','Agnizo laundry','Other']
 };
-const STATUS = {open:'Waiting for a runner',taken:'Runner accepted',bought:'Item bought',onway:'On the way',done:'Delivered',cancelled:'Cancelled'};
-const activeStatus = s => ['taken','bought','onway'].includes(s);
+const STATUS = {open:'Waiting for a runner',taken:'Runner accepted',bought:'Item bought, on the way',done:'Delivered',cancelled:'Cancelled'};
+const SUPPORT_PHONE = '2340000000000'; /* TODO: put the LaZy Nile support number here, e.g. 2348012345678 */
+const intl = p => { p = String(p||'').replace(/\D/g,''); return p.startsWith('0') ? '234' + p.slice(1) : p; };
+const waLink = (p, t) => 'https://wa.me/' + intl(p) + (t ? '?text=' + encodeURIComponent(t) : '');
+const QUICK = {runner:["I'm at the vendor",'On my way','Outside','Item unavailable'], customer:["I'm coming down",'Please wait','Thank you']};
 const naira = n => '₦' + Math.round(n).toLocaleString('en-NG');
 const $ = (s, r=document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -14,13 +17,13 @@ function lsGet(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.pa
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
 
 /* ---------- data layer: shared db when available, else this browser only ---------- */
-const S = { orders: [], settled: {}, promo: false, mode: 'local', ready: false, timeout: false, authReady: false };
+const S = { orders: [], settled: {}, promo: false, announce: '', lastMsg: {}, mode: 'local', ready: false, timeout: false, authReady: false };
 const subs = new Set();
 const notify = () => subs.forEach(f => f());
 let db = null;
 
 const local = {
-  load(){ const d = lsGet('lazynile', {}); S.orders = d.orders || []; S.settled = d.settled || {}; S.promo = !!d.promo; },
+  load(){ const d = lsGet('lazynile', {}); S.orders = d.orders || []; S.settled = d.settled || {}; S.promo = !!d.promo; S.announce = d.announce || ''; },
   patch(p){ lsSet('lazynile', {...lsGet('lazynile', {}), ...p}); }
 };
 async function putOrder(o){
@@ -30,14 +33,32 @@ async function putOrder(o){
   i < 0 ? S.orders.unshift(o) : S.orders[i] = o;
   local.patch({orders: S.orders}); notify();
 }
+/* claim an open order: re-read fresh, write with a unique token, then confirm the token survived (last writer wins otherwise) */
+async function claimOrder(id, build){
+  let cur;
+  if(db){ const s = await db.doc('orders/' + id).get(); cur = s.exists ? {...s.data(), id} : null; }
+  else { local.load(); cur = S.orders.find(o => o.id === id); }
+  if(!cur || cur.status !== 'open') return {ok:false};
+  const token = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+  const next = {...build(cur), claim: token};
+  await putOrder(next);
+  if(!db) return {ok:true, order:next};
+  await new Promise(r => setTimeout(r, 800));
+  const chk = await db.doc('orders/' + id).get();
+  return chk.exists && chk.data().claim === token ? {ok:true, order:next} : {ok:false};
+}
 async function setSettled(id, on){
   if(db){ const r = db.doc('settled/' + id); on ? await r.set({at: Date.now()}) : await r.delete(); return; }
   local.load(); on ? S.settled[id] = Date.now() : delete S.settled[id];
   local.patch({settled: S.settled}); notify();
 }
 async function setPromo(on){
-  if(db){ await db.doc('settings/main').set({promo: on}); return; }
+  if(db){ await db.doc('settings/main').set({promo: on, announce: S.announce}); return; }
   S.promo = on; local.patch({promo: on}); notify();
+}
+async function setAnnounce(t){
+  if(db){ await db.doc('settings/main').set({promo: S.promo, announce: t}); return; }
+  S.announce = t; local.patch({announce: t}); notify();
 }
 async function initData(){
   try{ db = await claude.use('db'); }catch(e){ db = null; }
@@ -51,7 +72,8 @@ async function initData(){
   const fail = () => { clearTimeout(t); S.ready = true; notify(); };
   db.collection('orders').onSnapshot(s => { clearTimeout(t); S.timeout = false; S.ready = true; S.orders = s.docs.map(d => ({...d.data(), id: d.id})); notify(); }, fail);
   db.collection('settled').onSnapshot(s => { S.settled = Object.fromEntries(s.docs.map(d => [d.id, d.data().at])); notify(); }, () => {});
-  db.doc('settings/main').onSnapshot(s => { S.promo = !!(s.data() && s.data().promo); notify(); }, () => {});
+  db.collection('messages').onSnapshot(s => { const l = {}; s.docs.forEach(d => { const m = d.data(); if(!l[m.oid] || m.at > l[m.oid].at) l[m.oid] = {at:m.at, uid:m.uid}; }); S.lastMsg = l; notify(); }, () => {});
+  db.doc('settings/main').onSnapshot(s => { const d = s.data() || {}; S.promo = !!d.promo; S.announce = d.announce || ''; notify(); }, () => {});
 }
 
 /* ---------- helpers ---------- */
@@ -94,7 +116,7 @@ function setMe(u){ ME = {username:u.username, name:u.name, phone:u.phone, role:u
 async function doLogin(username, pw){
   const u = await getUser(username);
   if(!u || (await hashPw(pw, u.salt)) !== u.hash) throw new Error('Username or password is incorrect.');
-  if(u.suspended) throw new Error('This account is suspended. Contact support.');
+  if(u.suspended) throw new Error('This account is suspended. Contact LaZy Nile support.');
   setMe(u);
 }
 async function createAccount(d, role){
@@ -111,7 +133,7 @@ async function createAccount(d, role){
 }
 function signOut(){ ME = null; lsSet(SESSION_KEY, null); onAuth(); toast('Logged out'); }
 async function restoreSession(){
-  try{ const su = lsGet(SESSION_KEY, null); if(su){ const u = await getUser(su); if(u) setMe(u); } }catch(e){}
+  try{ const su = lsGet(SESSION_KEY, null); if(su){ const u = await getUser(su); if(u && !u.suspended) setMe(u); } }catch(e){}
 }
 
 /* ---------- chat storage (one conversation per order) ---------- */
@@ -133,21 +155,24 @@ function chatWatch(oid, cb){
   return typeof unsub === 'function' ? unsub : () => {};
 }
 async function chatSend(m){
-  if(db){
-    try { if(!navigator.onLine) throw new Error('offline'); await db.doc('messages/' + m.id).set(m); return; }
-    catch(e){ const q = lsGet('lazynile_outbox', []); if(!q.some(x => x.id === m.id)) q.push(m); localStorage.setItem('lazynile_outbox', JSON.stringify(q)); toast('Message queued on this device. It will retry when online.'); return; }
-  }
+  if(db){ await db.doc('messages/' + m.id).set(m); return; }
   const list = lsGet(chatKey(m.oid), []); list.push(m);
   localStorage.setItem(chatKey(m.oid), JSON.stringify(list)); /* throws if storage is full */
   chatSubs.forEach(f => f());
 }
 
-let flushing = false;
-async function flushOutbox(){
-  if(!db || !navigator.onLine || flushing) return;
-  flushing = true;
-  try { let q = lsGet('lazynile_outbox', []); while(q.length){ await db.doc('messages/' + q[0].id).set(q[0]); q.shift(); localStorage.setItem('lazynile_outbox', JSON.stringify(q)); } }
-  catch(e){} finally { flushing = false; }
+/* ---------- unread chat, offline queue, badges ---------- */
+const readKey = () => 'lazynile_read_' + (ME ? ME.username : 'x');
+const markRead = oid => lsSet(readKey(), {...lsGet(readKey(), {}), [oid]: Date.now()});
+function unread(oid){
+  if(!ME) return false;
+  const last = db ? S.lastMsg[oid] : (lsGet(chatKey(oid), []).slice(-1)[0]);
+  return !!(last && last.uid !== ME.username && last.at > (lsGet(readKey(), {})[oid] || 0));
 }
-window.addEventListener('online', flushOutbox);
-setInterval(flushOutbox, 30000);
+const unreadCount = () => ME ? S.orders.filter(o => o.runner && (o.uid === ME.username || o.runner.uid === ME.username) && unread(o.id)).length : 0;
+const QUEUE = [];
+async function flushQueue(){ while(QUEUE.length){ try{ await chatSend(QUEUE[0]); QUEUE.shift(); }catch(e){ return; } } }
+window.addEventListener('online', () => { toast('Back online'); flushQueue(); });
+window.addEventListener('offline', () => toast("You're offline. Messages will send when you reconnect."));
+function badgeOf(n){ return n >= 50 ? '🏆 50+ deliveries' : n >= 25 ? '⭐ 25 deliveries' : n >= 5 ? '🏃 5 deliveries' : ''; }
+async function sysMsg(oid, text){ try{ await chatSend({id:'s' + Date.now().toString(36) + Math.random().toString(36).slice(2,5), oid, uid:'system', name:'LaZy Nile', at:Date.now(), type:'text', text, sys:true}); }catch(e){} }
