@@ -7,17 +7,21 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
 <link rel="stylesheet" href="styles.css">
 </head><body>
+<script src="core.js"></script>
+<script>document.body.insertAdjacentHTML('afterbegin', sprite());</script>
+<div class="progress" id="progress" aria-hidden="true"></div>
 <header><div class="bar">
   <a class="logo" href="admin.html"><span id="logoMark"></span><span>LaZy Nile<small>Admin</small></span></a>
-  <nav aria-label="Admin"><a href="index.html">← Back to site</a></nav>
+  <nav aria-label="Admin"><a href="index.html" id="backLink">Back to site</a></nav>
   <div class="auth" id="auth"></div>
 </div></header>
 <main class="wrap" id="app"></main>
 <div id="toast" class="toast" hidden role="status"></div>
 
-<script src="core.js"></script>
 <script>
 $('#logoMark').innerHTML = LOGO;
+/* the back link is static markup, fill its icon now that the sprite exists */
+const backLink = document.querySelector('#backLink'); backLink.innerHTML = icon('arrow-left') + '<span>Back to site</span>';
 let adminExists = false;
 
 async function checkAdmin(){
@@ -34,7 +38,7 @@ async function markAdmin(username){
 }
 
 function renderAuth(){
-  $('#auth').innerHTML = ME ? `<span class="who-n" style="font-weight:600;font-size:.9rem">${esc(ME.name)}</span><button class="btn sm" id="logoutBtn" type="button">Log out</button>` : '';
+  $('#auth').innerHTML = ME ? `<span class="who-n" style="font-weight:600;font-size:.9rem">${esc(ME.name)}</span><button class="btn sm" id="logoutBtn" type="button">${icon('log-out')}Log out</button>` : '';
 }
 onAuth = () => { renderAuth(); render(); };
 
@@ -48,7 +52,7 @@ function viewSetup(){
       <label>Password <small>At least 6 characters</small><input id="a-pass" type="password" autocomplete="new-password" required></label>
       <label>Confirm password<input id="a-conf" type="password" autocomplete="new-password" required></label>
     </div>
-    <div class="cta-row"><button class="btn primary lg" type="submit">Create admin account</button></div></form></div>`;
+    <div class="cta-row"><button class="btn primary lg" type="submit">${icon('shield-check')}Create admin account</button></div></form></div>`;
 }
 function viewLogin(){
   const wrong = ME && ME.role !== 'admin';
@@ -57,7 +61,7 @@ function viewLogin(){
     <p class="note" id="authErr" role="alert" hidden></p>
     <label>Username<input id="l-user" autocomplete="username" autocapitalize="none" required></label>
     <label>Password<input id="l-pass" type="password" autocomplete="current-password" required></label>
-    <div class="cta-row"><button class="btn primary lg" type="submit">Sign in</button></div></form></div>`;
+    <div class="cta-row"><button class="btn primary lg" type="submit">${icon('log-in')}Sign in</button></div></form></div>`;
 }
 let q = '';
 const matches = o => !q || [o.item, o.name, o.from, o.to, o.runner && o.runner.name].join(' ').toLowerCase().includes(q.toLowerCase());
@@ -71,9 +75,9 @@ function extras(){
   const mx = Math.max(1, ...hrs), busy = hrs.map((n,h) => n ? `<div class="price-row"><span>${h}:00</span><b>${'█'.repeat(Math.ceil(n/mx*12))} ${n}</b></div>` : '').join('');
   const reps = all.flatMap(o => (o.reports||[]).map(r => ({...r, o}))).sort((a,b) => b.at - a.at)
     .map(r => `<div class="rep"><b>${esc(r.text)}</b><small>${esc(r.name)} · ${new Date(r.at).toLocaleDateString('en-NG',{day:'numeric',month:'short'})} · Order: ${esc(r.o.item)}${r.o.runner ? ' · Runner: ' + esc(r.o.runner.name) : ''}</small></div>`).join('');
-  return `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">Post</button><button class="btn" type="button" id="annClear">Clear</button></form></section>
+  return `<section class="admin-sec"><h2>Announcement banner</h2><form id="annForm" class="panel inline-form"><input id="ann" style="flex:1;min-width:220px" maxlength="140" placeholder="e.g. No deliveries after 9pm" value="${esc(S.announce)}"><button class="btn primary" type="submit">${icon('megaphone')}Post</button><button class="btn" type="button" id="annClear">${icon('x')}Clear</button></form></section>
   <section class="admin-sec"><h2>Reports</h2>${reps ? reps : '<div class="empty"><p>No reports.</p></div>'}</section>
-  <section class="admin-sec"><h2>Users</h2><form id="userForm" class="panel" style="display:flex;gap:8px;flex-wrap:wrap"><input id="u-name" style="flex:1;min-width:180px" placeholder="Username" autocapitalize="none"><button class="btn" type="submit" data-act="suspend">Suspend</button><button class="btn" type="submit" data-act="restore">Restore</button></form></section>
+  <section class="admin-sec"><h2>Users</h2><form id="userForm" class="panel inline-form"><input id="u-name" style="flex:1;min-width:180px" placeholder="Username" autocapitalize="none"><button class="btn" type="submit" data-act="suspend">${icon('ban')}Suspend</button><button class="btn" type="submit" data-act="restore">${icon('rotate-ccw')}Restore</button></form></section>
   <section class="admin-sec"><h2>Busiest hours</h2><div class="panel">${busy || '<p class="hint">No orders yet.</p>'}</div></section>`;
 }
 function viewDash(){
@@ -84,14 +88,14 @@ function viewDash(){
   const runners = {};
   done.forEach(o => { const k = o.runner ? o.runner.name : 'Unknown'; (runners[k] ||= {n:0, earned:0, owes:0}); runners[k].n++; runners[k].earned += o.fee - cutFor(o); if(!S.settled[o.id]) runners[k].owes += cutFor(o); });
   const rows = done.map(o => `<tr><td>${new Date(o.doneAt||o.createdAt).toLocaleDateString('en-NG',{day:'numeric',month:'short'})}</td><td>${esc(o.runner?.name||'—')}</td><td>${esc(o.from)} → ${esc(o.to)}</td><td class="n">${naira(o.fee)}</td><td class="n">${naira(o.fee-cutFor(o))}</td><td class="n">${naira(cutFor(o))}</td>
-    <td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : `<button class="btn sm" data-settle="${o.id}" data-on="${S.settled[o.id] ? 0 : 1}">${S.settled[o.id] ? 'Settled ✓ Undo' : 'Mark settled'}</button>`}</td></tr>`).join('');
+    <td>${cutFor(o) === 0 ? '<span class="badge b-done">Promo</span>' : `<button class="btn sm" data-settle="${o.id}" data-on="${S.settled[o.id] ? 0 : 1}">${S.settled[o.id] ? icon('rotate-ccw') + 'Settled, undo' : icon('check') + 'Mark settled'}</button>`}</td></tr>`).join('');
   const rr = Object.entries(runners).sort((a,b) => b[1].n - a[1].n).map(([n,r]) => `<tr><td>${esc(n)}</td><td class="n">${r.n}</td><td class="n">${naira(r.earned)}</td><td class="n">${naira(r.owes)}</td></tr>`).join('');
   return pageHead('Admin', 'Settlements', 'Track the 40% each runner owes LaZy Nile and control promo periods.') + `
     ${S.mode==='local' ? '<p class="note">Demo mode: this page reads orders saved in this browser. It will see orders from the main site only when both pages are opened from the same address.</p>' : ''}
-    <div class="stats"><div class="stat"><b>${done.length}</b><span>Deliveries</span></div><div class="stat"><b>${naira(gross)}</b><span>Delivery fees</span></div><div class="stat"><b>${naira(owed)}</b><span>Owed to LaZy Nile</span></div><div class="stat"><b>${naira(settledAmt)}</b><span>Already settled</span></div></div>
+    <div class="stats"><div class="stat"><span class="stat-ico">${icon('truck')}</span><div><b>${done.length}</b><span>Deliveries</span></div></div><div class="stat"><span class="stat-ico">${icon('wallet')}</span><div><b>${naira(gross)}</b><span>Delivery fees</span></div></div><div class="stat"><span class="stat-ico">${icon('banknote')}</span><div><b>${naira(owed)}</b><span>Owed to LaZy Nile</span></div></div><div class="stat"><span class="stat-ico">${icon('circle-check-big')}</span><div><b>${naira(settledAmt)}</b><span>Already settled</span></div></div></div>
     <div class="panel switch" style="display:flex;margin-bottom:8px"><div><h3>Promo: runners keep 100%</h3><p class="hint">Applies to deliveries marked done while it's on. Off means the usual 60/40 split.</p></div>
-      <button class="btn ${S.promo?'primary':''}" id="promo" aria-pressed="${S.promo}">${S.promo ? 'Promo is on' : 'Turn promo on'}</button></div>
-    <section class="admin-sec"><h2>Ledger</h2><div style="display:flex;gap:8px;margin-bottom:10px"><input id="search" style="flex:1" placeholder="Search orders, runners, places" value="${esc(q)}"><button class="btn" id="csvBtn" type="button">Export CSV</button></div>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Runner</th><th>Route</th><th class="n">Fee</th><th class="n">Runner 60%</th><th class="n">LaZy 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each runner owes appear here.</p></div>'}</section>
+      <button class="btn ${S.promo?'primary':''}" id="promo" aria-pressed="${S.promo}">${icon('zap')}${S.promo ? 'Promo is on' : 'Turn promo on'}</button></div>
+    <section class="admin-sec"><h2>Ledger</h2><div style="display:flex;gap:8px;margin-bottom:10px"><input id="search" style="flex:1" placeholder="Search orders, runners, places" value="${esc(q)}"><button class="btn" id="csvBtn" type="button">${icon('download')}Export CSV</button></div>${done.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Runner</th><th>Route</th><th class="n">Fee</th><th class="n">Runner 60%</th><th class="n">LaZy 40%</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="empty"><h3>No deliveries yet</h3><p>Completed orders and the ₦400 each runner owes appear here.</p></div>'}</section>
     ${extras()}
     ${rr ? `<section class="admin-sec"><h2>By runner</h2><div class="tbl"><table style="min-width:420px"><thead><tr><th>Runner</th><th class="n">Orders</th><th class="n">Earned</th><th class="n">Owes</th></tr></thead><tbody>${rr}</tbody></table></div></section>` : ''}`;
 }
@@ -99,7 +103,7 @@ function viewDash(){
 function render(){
   const app = $('#app'); app.onclick = app.onsubmit = null;
   const err = m => { const e = $('#authErr'); if(e){ e.textContent = m; e.hidden = !m; } };
-  if(!S.authReady){ app.innerHTML = '<div class="empty" style="margin-top:48px"><p>Loading…</p></div>'; return; }
+  if(!S.authReady){ app.innerHTML = `<div class="empty" style="margin-top:48px"><span class="spinner">${icon('loader-circle')}</span><p>Loading…</p></div>`; return; }
   if(ME && ME.role === 'admin'){
     app.innerHTML = viewDash();
     app.onclick = async e => {
